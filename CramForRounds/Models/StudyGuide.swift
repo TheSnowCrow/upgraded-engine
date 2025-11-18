@@ -1,0 +1,154 @@
+// Models/StudyGuide.swift
+import Foundation
+
+struct StudyGuide: Identifiable, Codable {
+    let id: UUID
+    let clinicalCase: String
+    let casePresentation: String
+    let learningObjectives: [String]
+    let discussionQuestions: [String]
+    let teachingPoints: [String]
+    let createdAt: Date
+
+    init(
+        id: UUID = UUID(),
+        clinicalCase: String,
+        casePresentation: String = "",
+        learningObjectives: [String] = [],
+        discussionQuestions: [String] = [],
+        teachingPoints: [String] = [],
+        createdAt: Date = Date()
+    ) {
+        self.id = id
+        self.clinicalCase = clinicalCase
+        self.casePresentation = casePresentation
+        self.learningObjectives = learningObjectives
+        self.discussionQuestions = discussionQuestions
+        self.teachingPoints = teachingPoints
+        self.createdAt = createdAt
+    }
+
+    // Parse generated markdown into structured sections
+    static func parse(from markdown: String, clinicalCase: String) -> StudyGuide {
+        var casePresentation = ""
+        var learningObjectives: [String] = []
+        var discussionQuestions: [String] = []
+        var teachingPoints: [String] = []
+
+        let sections = markdown.components(separatedBy: "##")
+
+        for section in sections {
+            let trimmed = section.trimmingCharacters(in: .whitespacesAndNewlines)
+
+            if trimmed.hasPrefix("CASE PRESENTATION") {
+                casePresentation = trimmed
+                    .replacingOccurrences(of: "CASE PRESENTATION", with: "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            else if trimmed.hasPrefix("LEARNING OBJECTIVES") {
+                let content = trimmed
+                    .replacingOccurrences(of: "LEARNING OBJECTIVES", with: "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                learningObjectives = content
+                    .components(separatedBy: "\n")
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }
+                    .map { $0.replacingOccurrences(of: "^[0-9]+\\.\\s*", with: "", options: .regularExpression) }
+            }
+            else if trimmed.hasPrefix("DISCUSSION QUESTIONS") {
+                let content = trimmed
+                    .replacingOccurrences(of: "DISCUSSION QUESTIONS", with: "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                discussionQuestions = content
+                    .components(separatedBy: "\n")
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }
+                    .map { $0.replacingOccurrences(of: "^[•\\-]\\s*", with: "", options: .regularExpression) }
+            }
+            else if trimmed.hasPrefix("TEACHING POINTS") {
+                let content = trimmed
+                    .replacingOccurrences(of: "TEACHING POINTS", with: "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                teachingPoints = content
+                    .components(separatedBy: "\n")
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }
+                    .map { $0.replacingOccurrences(of: "^[•\\-]\\s*", with: "", options: .regularExpression) }
+            }
+        }
+
+        return StudyGuide(
+            clinicalCase: clinicalCase,
+            casePresentation: casePresentation,
+            learningObjectives: learningObjectives,
+            discussionQuestions: discussionQuestions,
+            teachingPoints: teachingPoints
+        )
+    }
+
+    // Export as markdown
+    func toMarkdown(includeQuizTranscript: [QuizMessage]? = nil) -> String {
+        var markdown = """
+        # Clinical Case Study Session
+
+        **Generated:** \(createdAt.formatted(date: .long, time: .short))
+
+        ---
+
+        ## CLINICAL CASE
+
+        \(clinicalCase)
+
+        ---
+
+        ## CASE PRESENTATION
+
+        \(casePresentation)
+
+        ---
+
+        ## LEARNING OBJECTIVES
+
+        \(learningObjectives.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n"))
+
+        ---
+
+        ## DISCUSSION QUESTIONS
+
+        \(discussionQuestions.map { "• \($0)" }.joined(separator: "\n"))
+
+        ---
+
+        ## TEACHING POINTS
+
+        \(teachingPoints.map { "• \($0)" }.joined(separator: "\n"))
+
+        """
+
+        // Add quiz transcript if provided
+        if let transcript = includeQuizTranscript, !transcript.isEmpty {
+            markdown += """
+
+            ---
+
+            ## QUIZ SESSION TRANSCRIPT
+
+            \(transcript.map { msg in
+                let speaker = msg.isFromAI ? "**Attending:**" : "**Student:**"
+                return "\(speaker) \(msg.text)\n"
+            }.joined(separator: "\n"))
+            """
+        }
+
+        markdown += """
+
+        ---
+
+        *This study guide was generated by Cram for Rounds - an educational tool for medical students.*
+
+        *Disclaimer: For educational purposes only. Not for clinical decision-making. Always verify information with authoritative sources.*
+        """
+
+        return markdown
+    }
+}
